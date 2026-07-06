@@ -78,8 +78,26 @@ a { color: inherit; }
 .pipes-layer {
   position: absolute;
   left: 0; right: 0; top: 0;
+  height: calc(100% + var(--tile) * 1px);
   background-repeat: repeat;
   will-change: transform;
+}
+/* Compositor-driven parallax where supported: scrolling and pipe motion
+   happen on the same thread, so mobile momentum scroll stays smooth.
+   One keyframe lap = one tile of travel; JS sets --laps so that
+   laps * tile = speed * scrollable range. */
+@supports (animation-timeline: scroll()) {
+  .pipes-layer {
+    animation-name: pipe-descend;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-duration: 1ms;
+    animation-iteration-count: var(--laps, 1);
+    animation-timeline: scroll(root);
+  }
+  @keyframes pipe-descend {
+    to { transform: translate3d(0, calc(var(--tile) * -1px), 0); }
+  }
 }
 /* One vertical pipe with a bolted coupling per tile */
 .pipes-far,
@@ -87,17 +105,17 @@ a { color: inherit; }
   background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='140'%20height='280'%20viewBox='0%200%20140%20280'%3E%3Crect%20x='52'%20width='36'%20height='280'%20fill='rgba(23,19,14,0.05)'/%3E%3Crect%20x='52'%20width='3'%20height='280'%20fill='rgba(23,19,14,0.10)'/%3E%3Crect%20x='85'%20width='3'%20height='280'%20fill='rgba(23,19,14,0.10)'/%3E%3Crect%20x='44'%20y='118'%20width='52'%20height='26'%20rx='5'%20fill='rgba(23,19,14,0.10)'/%3E%3Ccircle%20cx='53'%20cy='131'%20r='2.5'%20fill='rgba(23,19,14,0.18)'/%3E%3Ccircle%20cx='87'%20cy='131'%20r='2.5'%20fill='rgba(23,19,14,0.18)'/%3E%3Ccircle%20cx='70'%20cy='131'%20r='3'%20fill='rgba(213,35,42,0.22)'/%3E%3C/svg%3E");
 }
 .pipes-far {
-  height: calc(100% + 200px);
+  --tile: 200;
   background-size: 110px 200px;
   opacity: 0.45;
 }
 .pipes-near {
-  height: calc(100% + 360px);
+  --tile: 360;
   background-size: 190px 360px;
 }
 /* The hero pipe: one big run of pipework: straight lengths, rounded 90° elbows */
 .pipe-snake {
-  height: calc(100% + 1600px);
+  --tile: 1600;
   background-repeat: repeat-y;
   background-position: center top;
   background-size: 600px 1600px;
@@ -1116,6 +1134,7 @@ p.hero-anim, div.hero-anim, ul.hero-anim {
   .marquee-group { flex-wrap: wrap; justify-content: center; }
   .marquee-group:last-child { display: none; }
   .pulse::after { animation: none; opacity: 0; }
+  .pipes-layer { animation: none; }
   * { transition-duration: 0.01ms !important; }
 }
 
@@ -1568,7 +1587,21 @@ p.hero-anim, div.hero-anim, ul.hero-anim {
       speed: parseFloat(el.getAttribute('data-speed'))
     });
   });
-  if (pipeLayers.length && !reducedMotion) {
+  var scrollDriven = window.CSS && CSS.supports && CSS.supports('animation-timeline: scroll()');
+  if (pipeLayers.length && !reducedMotion && scrollDriven) {
+    /* Compositor path: the CSS scroll-timeline animation does the moving.
+       Each keyframe lap travels one tile, so laps = range * speed / tile. */
+    var sizePipes = function () {
+      var range = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
+      pipeLayers.forEach(function (l) {
+        l.el.style.animationIterationCount = String(Math.max((range * l.speed) / l.tile, 0.001));
+      });
+    };
+    sizePipes();
+    window.addEventListener('resize', sizePipes);
+    window.addEventListener('load', sizePipes);
+  } else if (pipeLayers.length && !reducedMotion) {
+    /* Fallback for browsers without scroll-driven animations */
     var pipesTicking = false;
     var updatePipes = function () {
       pipesTicking = false;
